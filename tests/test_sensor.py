@@ -1136,7 +1136,7 @@ async def test_icon_sensor_types(mock_coordinator):
         ("soilmoisture1", "mdi:sprout"),
         ("leak_ch1", "mdi:water-alert"),
         ("lightning_num", "mdi:flash"),
-        ("uv_index", "mdi:sun-wireless"),
+        ("uv_index", "mdi:weather-sunny-alert"),
         ("heap_usage", "mdi:memory"),
         ("runtime_days", "mdi:clock-outline"),
         ("tempf", None),  # No custom icon
@@ -1197,7 +1197,7 @@ async def test_uv_index_icon_in_home_assistant_state(
     state = hass.states.get(entity_id)
     assert state is not None
     assert state.state == "3"
-    assert state.attributes["icon"] == "mdi:sun-wireless"
+    assert state.attributes["icon"] == "mdi:weather-sunny-alert"
     assert sensor.unique_id == f"{DOMAIN}_175DA_{sensor_key}"
 
 
