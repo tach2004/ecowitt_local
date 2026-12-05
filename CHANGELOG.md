@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Contributor instructions require the target version in new branch names (`<type>/<version>-<short-description>`). Removed the completed v1.11.1.1 task's fixed branch name; documentation-only changes without a version bump use the current version.
 
-### [1.11.1] - 2026-11-13
+## [1.11.1] - 2026-11-13
 
 ### Fixed
 - **WH51 soil moisture battery no longer drops to 10%**: gateways such as the GW1100A (firmware V2.4.5) report the WH51 battery in the `ch_soil` block as a 0-5 bar level, not the spec's 0/1 flag. A reading of `"1"` was shown as 10%, so a sensor on 2 bars jumped between 40% and 10% and set off low-battery alerts. `"1"` is now one bar (20%), like `"2"`-`"5"`; `"0"` stays 100% (issue #290).
