@@ -6,7 +6,8 @@ import asyncio
 import logging
 import re
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Set
+from math import exp
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD
@@ -21,16 +22,20 @@ from .api import (
 from .api import ConnectionError as APIConnectionError
 from .api import EcowittLocalAPI
 from .const import (
+    ABSOLUTE_HUMIDITY_PAIRS,
     BATTERY_SENSORS,
     BINARY_SENSORS,
+    CONF_ASSIGN_WN32_TO_WS90,
     CONF_INCLUDE_INACTIVE,
     CONF_MAPPING_INTERVAL,
     CONF_SCAN_INTERVAL,
+    DEFAULT_ASSIGN_WN32_TO_WS90,
     DEFAULT_MAPPING_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     GATEWAY_SENSORS,
     SENSOR_TYPES,
+    SHARED_OUTDOOR_KEYS,
     SYSTEM_SENSORS,
 )
 from .device_compat import async_get_device_by_identifier, device_belongs_to_entry
@@ -100,17 +105,27 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
         self._gateway_info: Dict[str, Any] = {}
         self._last_mapping_update: Optional[datetime] = None
         self._include_inactive = config_entry.data.get(CONF_INCLUDE_INACTIVE, False)
+        self.assign_wn32_to_ws90: bool = config_entry.options.get(
+            CONF_ASSIGN_WN32_TO_WS90,
+            config_entry.data.get(
+                CONF_ASSIGN_WN32_TO_WS90, DEFAULT_ASSIGN_WN32_TO_WS90
+            ),
+        )
         self._gateway_temp_unit: str = (
             "°F"  # default; overridden by get_units_info ("0"=°C, "1"=°F)
         )
         self._live_titles: Dict[str, str] = {}
 
         # Get update intervals
-        scan_interval = config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        scan_interval = config_entry.options.get(
+            CONF_SCAN_INTERVAL,
+            config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+        )
 
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=config_entry,
             name=DOMAIN,
             update_interval=timedelta(seconds=scan_interval),
         )
@@ -149,12 +164,27 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
             return processed_data
 
         except AuthenticationError as err:
-            raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
+            raise ConfigEntryAuthFailed(
+                f"Authentication failed: {err}",
+                translation_domain=DOMAIN,
+                translation_key="authentication_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
         except APIConnectionError as err:
-            raise UpdateFailed(f"Error communicating with gateway: {err}") from err
+            raise UpdateFailed(
+                f"Error communicating with gateway: {err}",
+                translation_domain=DOMAIN,
+                translation_key="communication_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
         except Exception as err:
             _LOGGER.exception("Unexpected error fetching data")
-            raise UpdateFailed(f"Unexpected error: {err}") from err
+            raise UpdateFailed(
+                f"Unexpected error: {err}",
+                translation_domain=DOMAIN,
+                translation_key="unexpected_error",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
     async def _update_sensor_mapping_if_needed(self) -> None:
         """Update sensor mapping if enough time has passed."""
@@ -267,9 +297,9 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                     # no data yet and says nothing about the sensor type.
                     humidity = item.get("humidity")
                     temp = item.get("temp")
-                    if humidity and humidity != "None":
+                    if humidity is not None and humidity not in ("", "None"):
                         aisle_with_humidity.add(unique_id)
-                    elif temp and temp != "None":
+                    elif temp is not None and temp not in ("", "None"):
                         aisle_without_humidity.add(unique_id)
                 title = str(item.get("name") or "").strip()
                 if title:
@@ -303,7 +333,7 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 or not device_belongs_to_entry(device, self.config_entry.entry_id)
             ):
                 continue
-            new_name = device_name(unique_id, sensor_info)
+            new_name = device_name(unique_id, sensor_info, self.hass)
             if device.name != new_name:
                 _LOGGER.debug(
                     "Device %s renamed from %s to %s (gateway title)",
@@ -569,7 +599,7 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
 
                 # Indoor humidity
                 if "inhumi" in wh25_item:
-                    humi_val = wh25_item["inhumi"].replace("%", "")
+                    humi_val = str(wh25_item["inhumi"]).replace("%", "")
                     all_sensor_items.append({"id": "humidityin", "val": humi_val})
                     _LOGGER.debug("Added indoor humidity: humidityin = %s", humi_val)
 
@@ -701,7 +731,7 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
 
                     if channel:
                         # Create temperature sensor if temp data exists
-                        if temp and temp != "None":
+                        if temp is not None and temp not in ("", "None"):
                             temp_key = f"temp{channel}f"
                             # Pass the actual gateway unit so the coordinator overrides the
                             # SENSOR_TYPES "°F" default. Ecowitt firmware always reports
@@ -721,8 +751,8 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                             )
 
                         # Create humidity sensor if humidity data exists
-                        if humidity and humidity != "None":
-                            humidity_val = humidity.replace("%", "")
+                        if humidity is not None and humidity not in ("", "None"):
+                            humidity_val = str(humidity).replace("%", "")
                             humidity_key = f"humidity{channel}"
                             all_sensor_items.append(
                                 {"id": humidity_key, "val": humidity_val}
@@ -1013,7 +1043,7 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
             if isinstance(co2_item, dict):
                 temp_val = co2_item.get("temp")
                 temp_unit = co2_item.get("unit", "C")
-                if temp_val:
+                if temp_val is not None and temp_val != "":
                     temp_key = "tf_co2c" if temp_unit == "C" else "tf_co2"
                     all_sensor_items.append(
                         {"id": temp_key, "val": temp_val, "unit": temp_unit}
@@ -1023,7 +1053,7 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                     )
 
                 humidity_str = co2_item.get("humidity", "")
-                if humidity_str:
+                if humidity_str is not None and humidity_str != "":
                     humidity_val = str(humidity_str).replace("%", "").strip()
                     all_sensor_items.append({"id": "humi_co2", "val": humidity_val})
                     _LOGGER.debug("Added WH45 humidity: humi_co2 = %s", humidity_val)
@@ -1173,16 +1203,24 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
         except Exception as err:
             _LOGGER.debug("Could not fetch LDS config data: %s", err)
 
+        # A manual mapping refresh can run during the API calls above. Resolve
+        # the assignment and the hardware IDs from the same current mapping.
+        wn32_assignments = (
+            self.sensor_mapper.get_wn32_ws90_assignments()
+            if self.assign_wn32_to_ws90
+            else {}
+        )
+
         _LOGGER.debug("Total sensor items to process: %d", len(all_sensor_items))
 
         for item in all_sensor_items:
             sensor_key = item.get("id") or ""
-            sensor_value = item.get("val") or ""
+            sensor_value = item.get("val", "")
             item_unit = item.get(
                 "unit"
             )  # Check for separate unit field (e.g., {"id": "0x02", "val": "43.7", "unit": "F"})
 
-            if not sensor_key:
+            if not sensor_key or sensor_key.startswith("absolute_humidity_"):
                 continue
 
             # Skip purely numeric decimal-string keys with no SENSOR_TYPES entry.
@@ -1197,7 +1235,9 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 continue
 
             # Skip empty values unless we include inactive sensors
-            if not sensor_value and not self._include_inactive:
+            if (
+                sensor_value is None or sensor_value == ""
+            ) and not self._include_inactive:
                 _LOGGER.debug(
                     "Skipping sensor %s with empty value (include_inactive=%s)",
                     sensor_key,
@@ -1272,6 +1312,11 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 hardware_id = item.get(
                     "_force_hardware_id"
                 ) or self.sensor_mapper.get_hardware_id(sensor_key)
+                if (
+                    sensor_key in SHARED_OUTDOOR_KEYS
+                    and hardware_id in wn32_assignments
+                ):
+                    hardware_id = wn32_assignments[hardware_id]
                 _LOGGER.debug("Hardware ID lookup for %s: %s", sensor_key, hardware_id)
 
             # Generate entity information
@@ -1363,6 +1408,20 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                     )
             else:
                 converted_value = self._convert_sensor_value(sensor_value, unit)
+
+            if self.assign_wn32_to_ws90 and sensor_key in SHARED_OUTDOOR_KEYS:
+                # Ignore missing and invalid readings so the affected entity goes
+                # unavailable instead of keeping its value from the previous poll.
+                if type(converted_value) not in (int, float):
+                    continue
+                if sensor_key == "0x07":
+                    valid = unit == "%" and 0 <= converted_value <= 100
+                else:
+                    valid = (unit == "°C" and -80 <= converted_value <= 100) or (
+                        unit == "°F" and -112 <= converted_value <= 212
+                    )
+                if not valid:
+                    continue
 
             # Store processed sensor data
             sensors_data[entity_id] = {
@@ -1468,8 +1527,10 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                     except (ValueError, TypeError):
                         pass
 
+        self._add_absolute_humidity_sensors(sensors_data)
+
         # Add diagnostic and signal strength sensors for hardware devices
-        self._add_diagnostic_and_signal_sensors(sensors_data)
+        self._add_diagnostic_and_signal_sensors(sensors_data, wn32_assignments)
 
         # Process gateway information
         processed_data["gateway_info"] = await self._process_gateway_info()
@@ -1486,15 +1547,83 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
 
         return processed_data
 
-    def _add_diagnostic_and_signal_sensors(self, sensors_data: Dict[str, Any]) -> None:
-        """Add signal strength and diagnostic sensors for hardware devices."""
-        # Track which hardware IDs we've already added diagnostics for
-        added_hardware_ids = set()
+    def _add_absolute_humidity_sensors(self, sensors_data: Dict[str, Any]) -> None:
+        """Derive absolute humidity from paired air readings in this poll."""
+        readings = {info["sensor_key"]: info for info in sensors_data.values()}
+        for sensor_key, temperature_key, humidity_key in ABSOLUTE_HUMIDITY_PAIRS:
+            temperature_info = readings.get(temperature_key)
+            humidity_info = readings.get(humidity_key)
+            if temperature_info is None or humidity_info is None:
+                continue
+            hardware_id = temperature_info["hardware_id"]
+            if hardware_id != humidity_info["hardware_id"]:
+                continue
 
-        # Create a copy of the values to avoid "dictionary changed size during iteration" error
-        for sensor_info in list(sensors_data.values()):
-            hardware_id = sensor_info.get("hardware_id")
-            if not hardware_id or hardware_id in added_hardware_ids:
+            temperature = temperature_info["state"]
+            humidity = humidity_info["state"]
+            if (
+                type(temperature) not in (int, float)
+                or type(humidity) not in (int, float)
+                or humidity_info["unit_of_measurement"] != "%"
+                or not 0 <= humidity <= 100
+            ):
+                continue
+
+            unit = temperature_info["unit_of_measurement"]
+            # These bounds cover Ecowitt air sensors and reject invalid readings,
+            # including non-finite values, before evaluating the Magnus equation.
+            if unit == "°F" and -112 <= temperature <= 212:
+                temperature = (temperature - 32) * 5 / 9
+            elif unit != "°C" or not -80 <= temperature <= 100:
+                continue
+
+            entity_id, name = self.sensor_mapper.generate_entity_id(
+                sensor_key, hardware_id, sensor_key.removeprefix("absolute_humidity_")
+            )
+            if entity_id in sensors_data:
+                continue
+
+            # Magnus saturation vapor pressure over water in hPa, then water
+            # vapor density in g/m³ from the ideal gas law.
+            saturation_pressure = 6.112 * exp(
+                17.62 * temperature / (243.12 + temperature)
+            )
+            vapor_pressure = saturation_pressure * humidity / 100
+            value = 216.679 * vapor_pressure / (273.15 + temperature)
+            definition = SENSOR_TYPES[sensor_key]
+            sensors_data[entity_id] = {
+                "entity_id": entity_id,
+                "name": name,
+                "state": value,
+                "unit_of_measurement": definition["unit"],
+                "device_class": definition["device_class"],
+                "state_class": definition["state_class"],
+                "suggested_display_precision": definition[
+                    "suggested_display_precision"
+                ],
+                "category": "sensor",
+                "sensor_key": sensor_key,
+                "hardware_id": hardware_id,
+                "attributes": {
+                    **temperature_info["attributes"],
+                    "sensor_key": sensor_key,
+                },
+            }
+
+    def _add_diagnostic_and_signal_sensors(
+        self,
+        sensors_data: Dict[str, Any],
+        wn32_assignments: Mapping[str, str] | None = None,
+    ) -> None:
+        """Add signal strength and diagnostic sensors for hardware devices."""
+        assignments = wn32_assignments or {}
+        assignment_devices = dict.fromkeys([*assignments, *assignments.values()])
+        hardware_ids = dict.fromkeys(
+            info.get("hardware_id") for info in sensors_data.values()
+        )
+        hardware_ids.update(assignment_devices)
+        for hardware_id in hardware_ids:
+            if not hardware_id:
                 continue
 
             # Get hardware info from sensor mapper
@@ -1504,6 +1633,13 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
 
             channel = hardware_info.get("channel")
             signal = hardware_info.get("signal")
+            mapping_signal = (
+                hardware_info["signal_bars"]
+                if hardware_id in assignment_devices
+                else None
+            )
+            if mapping_signal is not None:
+                signal = str(mapping_signal) if mapping_signal >= 0 else ""
 
             # Add Signal Strength sensor (regular sensor, same level as battery)
             if signal and signal not in ("--", ""):
@@ -1626,6 +1762,10 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                     "entity_category": "diagnostic",
                 },
             }
+            if mapping_signal is not None:
+                sensors_data[hardware_id_entity_id]["mapping_online"] = (
+                    mapping_signal > 0 if mapping_signal >= 0 else None
+                )
 
             # Add battery entity from sensors_info for devices that don't emit a battery
             # key in livedata (e.g. WH80 sends wh80batt via sensors_info only).
@@ -1651,8 +1791,21 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                 "WH40": "wh40batt",
             }
             sensor_type = hardware_info.get("sensor_type", "")
-            fallback_batt_key = _SENSORS_INFO_BATTERY_KEYS.get(sensor_type.upper())
+            fallback_batt_key = (
+                "wh26batt"
+                if hardware_id in assignments
+                else _SENSORS_INFO_BATTERY_KEYS.get(sensor_type.upper())
+            )
             battery_raw = str(hardware_info.get("battery", "")).strip()
+            if hardware_id in assignments and battery_raw not in (
+                "0",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+            ):
+                battery_raw = ""
             if fallback_batt_key and battery_raw and battery_raw not in ("", "--"):
                 # Only create if no battery entity for this hardware_id already exists
                 existing = any(
@@ -1729,7 +1882,6 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                     },
                 }
 
-            added_hardware_ids.add(hardware_id)
             _LOGGER.debug(
                 "Added diagnostic sensors for hardware_id: %s (channel: %s, signal: %s)",
                 hardware_id,
@@ -1788,7 +1940,7 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
 
     def _convert_sensor_value(self, value: Any, unit: Optional[str]) -> Any:
         """Convert sensor value to appropriate type."""
-        if not value or value == "":
+        if value is None or value == "":
             return None
 
         try:
@@ -1807,6 +1959,17 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
             ):
                 return None
 
+            # Parse plain numbers first so an exponent is not mistaken for a unit.
+            try:
+                return int(str_value)
+            except ValueError:
+                pass
+
+            try:
+                return float(str_value)
+            except ValueError:
+                pass
+
             # Handle values with embedded units (e.g., "29.40 inHg", "46.4 F", "89%")
             import re
 
@@ -1822,19 +1985,6 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
                         return float(numeric_part)
                 except ValueError:  # pragma: no cover
                     pass
-
-            # Fallback to original logic for pure numeric strings
-            # Try integer first
-            try:
-                return int(str_value)
-            except ValueError:
-                pass
-
-            # Try float
-            try:
-                return float(str_value)
-            except ValueError:
-                pass
 
             # Return as string if conversion fails
             return str_value
@@ -1904,12 +2054,27 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
             _LOGGER.info("Ecowitt Local coordinator setup complete")
 
         except AuthenticationError as err:
-            raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
+            raise ConfigEntryAuthFailed(
+                f"Authentication failed: {err}",
+                translation_domain=DOMAIN,
+                translation_key="authentication_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
         except APIConnectionError as err:
-            raise ConfigEntryNotReady(f"Cannot connect to gateway: {err}") from err
+            raise ConfigEntryNotReady(
+                f"Cannot connect to gateway: {err}",
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"error": str(err)},
+            ) from err
         except Exception as err:
             _LOGGER.exception("Unexpected error during setup")
-            raise ConfigEntryNotReady(f"Setup failed: {err}") from err
+            raise ConfigEntryNotReady(
+                f"Setup failed: {err}",
+                translation_domain=DOMAIN,
+                translation_key="setup_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
     async def async_shutdown(self) -> None:
         """Shutdown the coordinator."""
@@ -1994,8 +2159,12 @@ class EcowittLocalDataUpdateCoordinator(DataUpdateCoordinator[Dict[str, Any]]):
         for eid, sdata in sensors_dict.items():
             if isinstance(sdata, dict):
                 if sdata.get("sensor_key") == sensor_key:
-                    # If hardware_id specified, must match; otherwise any match works
-                    if hardware_id is None or sdata.get("hardware_id") == hardware_id:
+                    # A derived sensor on the gateway must not start reporting
+                    # readings assigned to a hardware device after mapping updates.
+                    if sdata.get("hardware_id") == hardware_id or (
+                        hardware_id is None
+                        and not sensor_key.startswith("absolute_humidity_")
+                    ):
                         return dict(sdata)
         return None
 

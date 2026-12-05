@@ -10,14 +10,42 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ecowitt_local.api import (
     AuthenticationError,
 )
 from custom_components.ecowitt_local.api import ConnectionError as APIConnectionError
+from custom_components.ecowitt_local.const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from custom_components.ecowitt_local.coordinator import (
     EcowittLocalDataUpdateCoordinator,
 )
+
+
+@pytest.mark.parametrize(
+    ("data", "options", "expected_interval"),
+    [
+        ({"scan_interval": 60}, {"scan_interval": 1}, 1),
+        ({"scan_interval": 30}, {}, 30),
+        ({}, {}, DEFAULT_SCAN_INTERVAL),
+    ],
+)
+async def test_coordinator_uses_saved_polling_options(
+    hass, mock_ecowitt_api, data, options, expected_interval
+):
+    """Saved options override setup data, with data and default fallbacks."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={"host": "192.168.1.100", **data}, options=options
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.ecowitt_local.coordinator.EcowittLocalAPI",
+        return_value=mock_ecowitt_api,
+    ):
+        coordinator = EcowittLocalDataUpdateCoordinator(hass, entry)
+
+    assert coordinator.update_interval == timedelta(seconds=expected_interval)
+    await coordinator.async_shutdown()
 
 
 @pytest.fixture
@@ -82,6 +110,53 @@ async def test_coordinator_auth_error_handling(coordinator):
 
     with pytest.raises(ConfigEntryAuthFailed, match="Authentication failed"):
         await coordinator._async_update_data()
+
+
+@pytest.mark.parametrize(
+    ("temperature", "unit", "humidity", "humidity_unit", "expected"),
+    [
+        ("-10", "C", "50%", None, 1.18),
+        ("14", "F", "50%", None, 1.18),
+        (None, "C", "50%", None, None),
+        ("--", "C", "50%", None, None),
+        ("-243.12", "C", "50%", None, None),
+        ("1e500", "F", "50%", None, None),
+        ("20", "K", "50%", None, None),
+        ("20", "C", "NaN", None, None),
+        ("20", "C", "101%", None, None),
+        ("20", "C", "50", "g/m³", None),
+    ],
+)
+async def test_absolute_humidity_validates_air_readings(
+    coordinator, temperature, unit, humidity, humidity_unit, expected
+):
+    """Unit conversions work below freezing, and malformed inputs are ignored."""
+    data = await coordinator._process_live_data(
+        {
+            "common_list": [
+                {"id": "0x01", "val": temperature, "unit": unit},
+                {"id": "0x06", "val": humidity, "unit": humidity_unit},
+            ]
+        }
+    )
+    sensor = data["sensors"].get("sensor.ecowitt_absolute_humidity_indoor")
+    if expected is None:
+        assert sensor is None
+    else:
+        assert sensor["state"] == pytest.approx(expected, abs=0.005)
+
+
+async def test_absolute_humidity_does_not_combine_different_devices(coordinator):
+    """When temperature and humidity are mapped to different devices, skip them."""
+    data = await coordinator._process_live_data(
+        {
+            "common_list": [
+                {"id": "0x02", "val": "20", "_force_hardware_id": "A01"},
+                {"id": "0x07", "val": "50%", "_force_hardware_id": "A02"},
+            ]
+        }
+    )
+    assert not any("absolute_humidity" in key for key in data["sensors"])
 
 
 @pytest.mark.asyncio

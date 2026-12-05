@@ -40,12 +40,19 @@ from .const import (
     DOMAIN,
     MANUFACTURER,
     SENSOR_TYPES,
+    SHARED_OUTDOOR_KEYS,
 )
 from .coordinator import EcowittLocalDataUpdateCoordinator
 from .device_compat import via_device_kwargs
-from .device_naming import device_name, is_outdoor_sensor
+from .device_naming import device_name_kwargs, gateway_name_kwargs, is_outdoor_sensor
+from .localization import (
+    LocalizedEntityNameMixin,
+    name_translation_spec,
+    translated_text,
+)
 
 _LOGGER = logging.getLogger(__name__)
+_WS90_OUTDOOR_ENTITY_KEYS = SHARED_OUTDOOR_KEYS | {"absolute_humidity_outdoor"}
 
 # Unit conversion mappings
 UNIT_CONVERSIONS = {
@@ -107,9 +114,13 @@ async def async_setup_entry(
 
 
 class EcowittLocalSensor(
-    CoordinatorEntity[EcowittLocalDataUpdateCoordinator], SensorEntity
+    LocalizedEntityNameMixin,
+    CoordinatorEntity[EcowittLocalDataUpdateCoordinator],
+    SensorEntity,
 ):
     """Representation of an Ecowitt Local sensor."""
+
+    _translation_platform = "sensor"
 
     def __init__(
         self,
@@ -190,6 +201,11 @@ class EcowittLocalSensor(
             if self._use_entity_name
             else sensor_info.get("name", self._sensor_key)
         )
+        if self._attr_name is not None:
+            (
+                self._attr_translation_key,
+                self._attr_translation_placeholders,
+            ) = name_translation_spec(self._attr_name)
         self._attr_native_value = sensor_info.get("state")
 
         # Set unit of measurement
@@ -256,17 +272,30 @@ class EcowittLocalSensor(
             self._attr_native_unit_of_measurement = PERCENTAGE
             self._attr_state_class = SensorStateClass.MEASUREMENT
 
+    def _get_sensor_info(self) -> Optional[Dict[str, Any]]:
+        """Find this reading independently of the name in the entity registry."""
+        sensor_info: Optional[Dict[str, Any]] = self.coordinator.get_sensor_data_by_key(
+            self._sensor_key, self._hardware_id
+        )
+        if (
+            self._sensor_key in _WS90_OUTDOOR_ENTITY_KEYS
+            and self.coordinator.assign_wn32_to_ws90
+        ):
+            # A different device can now publish the same key after a remapping.
+            if (
+                sensor_info is None
+                or sensor_info.get("hardware_id") != self._hardware_id
+            ):
+                return None
+            return sensor_info
+        if sensor_info is None:
+            sensor_info = self.coordinator.get_sensor_data(self.entity_id)
+        return sensor_info
+
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        # Primary: look up by sensor_key + hardware_id. This is stable regardless of
-        # whether the entity's registry entity_id matches the coordinator's generated
-        # entity_id (they can diverge when entity_id format changes between versions).
-        sensor_info = self.coordinator.get_sensor_data_by_key(
-            self._sensor_key, self._hardware_id
-        )
-        if sensor_info is None:
-            sensor_info = self.coordinator.get_sensor_data(self.entity_id)
+        sensor_info = self._get_sensor_info()
         if sensor_info:
             self._update_attributes(sensor_info)
         self.async_write_ha_state()
@@ -301,11 +330,11 @@ class EcowittLocalSensor(
                 )
                 return DeviceInfo(
                     identifiers={(DOMAIN, self._hardware_id)},
-                    name=device_name(self._hardware_id, sensor_info),
+                    **device_name_kwargs(self._hardware_id, sensor_info),
                     manufacturer=MANUFACTURER,
                     model=device_model,
                     suggested_area=(
-                        "Outdoor"
+                        translated_text(self.hass, "device", "outdoor.name", "Outdoor")
                         if is_outdoor_sensor(sensor_info.get("sensor_type", ""))
                         else None
                     ),
@@ -326,7 +355,7 @@ class EcowittLocalSensor(
         )
         return DeviceInfo(
             identifiers={(DOMAIN, gateway_id)},
-            name=f"Ecowitt Gateway {gateway_info.get('host', '')}",
+            **gateway_name_kwargs(gateway_info),
             manufacturer=MANUFACTURER,
             model=gateway_info.get("model", "Unknown"),
             sw_version=gateway_info.get("firmware_version", "Unknown"),
@@ -336,11 +365,7 @@ class EcowittLocalSensor(
     @property
     def extra_state_attributes(self) -> Dict[str, Any]:
         """Return additional state attributes."""
-        sensor_info = self.coordinator.get_sensor_data_by_key(
-            self._sensor_key, self._hardware_id
-        )
-        if sensor_info is None:
-            sensor_info = self.coordinator.get_sensor_data(self.entity_id)
+        sensor_info = self._get_sensor_info()
         if not sensor_info:
             return {}
 
@@ -396,12 +421,7 @@ class EcowittLocalSensor(
         if not self.coordinator.last_update_success:
             return False
 
-        # Primary: look up by sensor_key + hardware_id (stable across entity_id format changes)
-        sensor_info = self.coordinator.get_sensor_data_by_key(
-            self._sensor_key, self._hardware_id
-        )
-        if sensor_info is None:
-            sensor_info = self.coordinator.get_sensor_data(self.entity_id)
+        sensor_info = self._get_sensor_info()
         if not sensor_info:
             return False
 
@@ -459,8 +479,19 @@ class EcowittLocalSensor(
                     return "mdi:signal-cellular-outline"
             return "mdi:signal-cellular-outline"
 
+        if self._sensor_key.startswith("hardware_id_"):
+            return "mdi:identifier"
+        if self._sensor_key.startswith("channel_"):
+            return "mdi:numeric"
+        if self._sensor_key.startswith("signal_"):
+            return "mdi:signal"
+
+        if self._sensor_key in ("uv", "uv_index", "0x17"):
+            return str(SENSOR_TYPES["uv"]["icon"])
+
         # Use device class icons or custom ones
         sensor_icons = {
+            "absolute_humidity": "mdi:water-opacity",
             "soil": "mdi:sprout",
             "leak": "mdi:water-alert",
             "lightning": "mdi:flash",

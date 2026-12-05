@@ -29,7 +29,12 @@ from .const import (
 )
 from .coordinator import EcowittLocalDataUpdateCoordinator
 from .device_compat import via_device_kwargs
-from .device_naming import device_name, is_outdoor_sensor
+from .device_naming import (
+    device_name_kwargs,
+    gateway_name_kwargs,
+    is_outdoor_sensor,
+)
+from .localization import LocalizedEntityNameMixin, translated_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,15 +65,17 @@ async def async_setup_entry(
         nonlocal gateway_entity_added
         sensor_data = coordinator.get_all_sensors()
 
-        # Get all hardware IDs with their associated sensors
-        hardware_sensors: Dict[str, List[Dict[str, Any]]] = {}
-        for entity_id, sensor_info in sensor_data.items():
+        primary_sensors: Dict[str, Dict[str, Any]] = {}
+        for sensor_info in sensor_data.values():
             hardware_id = sensor_info.get("hardware_id")
-            category = sensor_info.get("category")
-            if hardware_id and category == "sensor":
-                if hardware_id not in hardware_sensors:
-                    hardware_sensors[hardware_id] = []
-                hardware_sensors[hardware_id].append(sensor_info)
+            if not hardware_id:
+                continue
+            if sensor_info.get("category") == "sensor":
+                primary_sensors.setdefault(hardware_id, sensor_info)
+            elif "mapping_online" in sensor_info:
+                # Keep the existing default ID based on the outdoor temperature
+                # key even when this device has only diagnostics.
+                primary_sensors.setdefault(hardware_id, {"sensor_key": "0x02"})
 
         new_entities: List[Any] = []
 
@@ -78,12 +85,10 @@ async def async_setup_entry(
             new_entities.append(EcowittGatewayOnlineBinarySensor(coordinator))
 
         # Create online/offline binary sensors for each new hardware sensor
-        for hardware_id, sensors in hardware_sensors.items():
+        for hardware_id, primary_sensor in primary_sensors.items():
             if hardware_id in known_hardware_ids:
                 continue
             known_hardware_ids.add(hardware_id)
-            # Use the first sensor to get basic info
-            primary_sensor = sensors[0]
             new_entities.append(
                 EcowittSensorOnlineBinarySensor(
                     coordinator, hardware_id, primary_sensor
@@ -116,9 +121,13 @@ async def async_setup_entry(
 
 
 class EcowittSensorOnlineBinarySensor(
-    CoordinatorEntity[EcowittLocalDataUpdateCoordinator], BinarySensorEntity
+    LocalizedEntityNameMixin,
+    CoordinatorEntity[EcowittLocalDataUpdateCoordinator],
+    BinarySensorEntity,
 ):
     """Binary sensor for individual sensor online/offline status."""
+
+    _translation_platform = "binary_sensor"
 
     def __init__(
         self,
@@ -147,10 +156,14 @@ class EcowittSensorOnlineBinarySensor(
         if self._hardware_sensor_info() is not None:
             self._attr_has_entity_name = True
             self._attr_name = "Online"
+            self._attr_translation_key = "online"
+            self._attr_translation_placeholders = {}
         else:
             self._attr_name = (
                 f"Ecowitt {sensor_type.replace('_', ' ').title()} {hardware_id} Online"
             )
+            self._attr_translation_key = f"online_{sensor_type}"
+            self._attr_translation_placeholders = {"hardware_id": hardware_id}
 
         # Set device class and entity category
         self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
@@ -194,11 +207,18 @@ class EcowittSensorOnlineBinarySensor(
             return "sensor"
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         """Return true if the sensor is online."""
-        # Check if any sensor with this hardware ID has recent data
         sensor_data = self.coordinator.get_all_sensors()
+        hardware_id_sensor = sensor_data.get(
+            f"sensor.ecowitt_hardware_id_{self._hardware_id.lower()}", {}
+        )
+        if "mapping_online" in hardware_id_sensor:
+            # Readings assigned to a device can be fresh even if it is offline.
+            online: bool | None = hardware_id_sensor["mapping_online"]
+            return online
 
+        # Check if any sensor with this hardware ID has recent data
         for entity_id, sensor_info in sensor_data.items():
             if sensor_info.get("hardware_id") == self._hardware_id:
                 state = sensor_info.get("state")
@@ -251,11 +271,11 @@ class EcowittSensorOnlineBinarySensor(
             )
             return DeviceInfo(
                 identifiers={(DOMAIN, self._hardware_id)},
-                name=device_name(self._hardware_id, sensor_info),
+                **device_name_kwargs(self._hardware_id, sensor_info),
                 manufacturer=MANUFACTURER,
                 model=device_model,
                 suggested_area=(
-                    "Outdoor"
+                    translated_text(self.hass, "device", "outdoor.name", "Outdoor")
                     if is_outdoor_sensor(sensor_info.get("sensor_type", ""))
                     else None
                 ),
@@ -265,7 +285,7 @@ class EcowittSensorOnlineBinarySensor(
         # Fall back to gateway device
         return DeviceInfo(
             identifiers={(DOMAIN, gateway_id)},
-            name=f"Ecowitt Gateway {gateway_info.get('host', '')}",
+            **gateway_name_kwargs(gateway_info),
             manufacturer=MANUFACTURER,
             model=gateway_info.get("model", "Unknown"),
             sw_version=gateway_info.get("firmware_version", "Unknown"),
@@ -317,9 +337,13 @@ class EcowittSensorOnlineBinarySensor(
 
 
 class EcowittStateBinarySensor(
-    CoordinatorEntity[EcowittLocalDataUpdateCoordinator], BinarySensorEntity
+    LocalizedEntityNameMixin,
+    CoordinatorEntity[EcowittLocalDataUpdateCoordinator],
+    BinarySensorEntity,
 ):
     """Binary sensor for state-based sensors like srain_piezo."""
+
+    _translation_platform = "binary_sensor"
 
     def __init__(
         self,
@@ -345,6 +369,11 @@ class EcowittStateBinarySensor(
         self._attr_name = sensor_info.get(
             "name", sensor_def.get("name", self._sensor_key)
         )
+        self._attr_translation_key = {
+            "Srain Piezo": "rain_state_raw",
+            "Rain State Piezo": "rain_state",
+        }.get(self._attr_name)
+        self._attr_translation_placeholders = {}
 
         # Set device class
         dc_str = sensor_def.get("device_class", "")
@@ -388,7 +417,7 @@ class EcowittStateBinarySensor(
                 )
                 return DeviceInfo(
                     identifiers={(DOMAIN, self._hardware_id)},
-                    name=device_name(self._hardware_id, sensor_info),
+                    **device_name_kwargs(self._hardware_id, sensor_info),
                     manufacturer=MANUFACTURER,
                     model=device_model,
                     **via_device_kwargs(self.hass, gateway_id),
@@ -396,7 +425,7 @@ class EcowittStateBinarySensor(
 
         return DeviceInfo(
             identifiers={(DOMAIN, gateway_id)},
-            name=f"Ecowitt Gateway {gateway_info.get('host', '')}",
+            **gateway_name_kwargs(gateway_info),
             manufacturer=MANUFACTURER,
             model=gateway_info.get("model", "Unknown"),
             sw_version=gateway_info.get("firmware_version", "Unknown"),
@@ -425,9 +454,13 @@ class EcowittStateBinarySensor(
 
 
 class EcowittGatewayOnlineBinarySensor(
-    CoordinatorEntity[EcowittLocalDataUpdateCoordinator], BinarySensorEntity
+    LocalizedEntityNameMixin,
+    CoordinatorEntity[EcowittLocalDataUpdateCoordinator],
+    BinarySensorEntity,
 ):
     """Binary sensor for gateway online/offline status."""
+
+    _translation_platform = "binary_sensor"
 
     def __init__(self, coordinator: EcowittLocalDataUpdateCoordinator) -> None:
         """Initialize the binary sensor."""
@@ -443,6 +476,8 @@ class EcowittGatewayOnlineBinarySensor(
         # Set entity ID and name
         self.entity_id = f"binary_sensor.ecowitt_gateway_{gateway_id.lower()}_online"
         self._attr_name = f"Ecowitt Gateway {host} Online"
+        self._attr_translation_key = "gateway_online"
+        self._attr_translation_placeholders = {"host": host}
 
         # Set device class and entity category
         self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
@@ -462,7 +497,7 @@ class EcowittGatewayOnlineBinarySensor(
 
         return DeviceInfo(
             identifiers={(DOMAIN, gateway_id)},
-            name=f"Ecowitt Gateway {gateway_info.get('host', '')}",
+            **gateway_name_kwargs(gateway_info),
             manufacturer=MANUFACTURER,
             model=gateway_info.get("model", "Unknown"),
             sw_version=gateway_info.get("firmware_version", "Unknown"),

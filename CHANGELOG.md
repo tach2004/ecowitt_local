@@ -16,10 +16,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Soil Moisture AD sensors get long-term statistics**: the raw soil moisture AD values (`soilad1`-`soilad16`, from `/get_cli_soilad`) had no state class, so Home Assistant kept no long-term statistics, drew the history as coloured bars instead of a line, and raised the repair issue "The entity no longer has a state class" for entities that had one before. They now use state class `measurement`. Thanks to @snakkp for the report (issue #295).
 
-## [1.11.1] - 2026-11-13
+## [1.11.1.4] - 2026-11-19
+
+### Fixed
+- **Keep WN32 outdoor readings on an offline WS90.** With the option enabled, the same WS90 entities continue to receive the WN32's outdoor temperature, relative humidity, dew point and calculated absolute humidity as long as the gateway still identifies a single WS90. The Online diagnostic follows the WS90's own signal. If the gateway reports no WS90 or several possible targets, the standard assignment applies.
+
+## [1.11.1.3] - 2026-11-19
+
+### Added
+- **Optional WS90 assignment for WN32 outdoor readings.** The integration options can keep outdoor temperature, relative humidity, dew point and calculated absolute humidity on the existing WS90 entities. Ecowitt still selects the source at the gateway. The setting is off by default and reloads the integration when saved. When the gateway reports no receiving WS90 or several possible WS90 targets, the integration uses its standard assignment.
+- The WN32 keeps its own device and supported diagnostics when its outdoor readings are assigned to the WS90. Each device keeps its existing entity identity and history across mode changes, so Home Assistant can reuse its registry entries when it provides those entities again.
+
+### Changed
+- The default device name for WH26/WN32 identifies both models. Home Assistant names set by the user and gateway custom titles supported by the integration still take precedence.
+
+## [1.11.1.2] - 2026-11-18
+
+### Added
+- **Absolute humidity** in g/m³ for Ecowitt sensors that report both air temperature and relative humidity. Ecowitt Local calculates the value at each poll with readings from the same sensor and marks an existing entity unavailable when an input is missing or invalid. Rain-only, temperature-only and soil sensors do not get this entity. The entity uses the `mdi:water-opacity` icon.
+
+## [1.11.1.1] - 2026-11-13
+
+### Changed
+- Contributor instructions require the target version in new branch names (`<type>/<version>-<short-description>`). Removed the completed v1.11.1.1 task's fixed branch name; documentation-only changes without a version bump use the current version.
+
+### [1.11.1] - 2026-11-13
 
 ### Fixed
 - **WH51 soil moisture battery no longer drops to 10%**: gateways such as the GW1100A (firmware V2.4.5) report the WH51 battery in the `ch_soil` block as a 0-5 bar level, not the spec's 0/1 flag. A reading of `"1"` was shown as 10%, so a sensor on 2 bars jumped between 40% and 10% and set off low-battery alerts. `"1"` is now one bar (20%), like `"2"`-`"5"`; `"0"` stays 100% (issue #290).
+
+## [1.11.0.1] - 2026-11-11
+
+### Changed
+- Live data polling can now be configured from **1 to 300 seconds**, both during setup and in the integration options. The default remains 60 seconds. Updated all five supported translations.
+- UV Index entities, including `sensor.ecowitt_uv_index_175da`, now use the explicit `mdi:sun-wireless` icon.
+- Continued the version sequence in the independently maintained `tach2004/ecowitt_local` fork. `AGENTS.md` requires the existing `CLAUDE.md` and `AGENT_SYSTEM_PROMPT.md` instructions, with the user's explicit fork-only PR workflow taking precedence. Existing GitHub Actions and their checks are preserved.
+
+### Fixed
+- Saved polling intervals now take effect: the coordinator reads options before initial configuration, and saving a changed interval reloads the integration. Unrelated entry updates do not trigger an additional options reload.
+- UV Index readings reported under the gateway's hexadecimal `0x17` key now publish an icon, including the existing `sensor.ecowitt_uv_index_175da` entity.
+- Hardware ID, Channel and Signal Strength diagnostics now display dedicated icons instead of Home Assistant's generic eye symbol across sensor devices. Existing entity IDs, unique IDs, readings and dynamic signal-quality icons are preserved.
+
+### Added
+- Regression tests for one-second polling, hexadecimal UV Index mapping and translation fallbacks, bringing full-suite coverage to 100%.
 
 ## [1.11.0] - 2026-10-20
 

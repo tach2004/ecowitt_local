@@ -13,11 +13,13 @@ CONF_PASSWORD: Final = "password"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_MAPPING_INTERVAL: Final = "mapping_interval"
 CONF_INCLUDE_INACTIVE: Final = "include_inactive"
+CONF_ASSIGN_WN32_TO_WS90: Final = "assign_wn32_to_ws90"
 
 # Default values
 DEFAULT_SCAN_INTERVAL: Final = 60  # seconds
 DEFAULT_MAPPING_INTERVAL: Final = 600  # seconds (10 minutes)
 DEFAULT_INCLUDE_INACTIVE: Final = False
+DEFAULT_ASSIGN_WN32_TO_WS90: Final = False
 
 # API endpoints
 API_LOGIN: Final = "/set_login_info"
@@ -43,6 +45,24 @@ GATEWAY_SENSORS: Final = {
     "baromabsin",  # Absolute pressure
     "baromrelin",  # Relative pressure
 }
+
+# Shared gateway readings for outdoor temperature, relative humidity and dew point.
+SHARED_OUTDOOR_KEYS: Final = frozenset({"0x02", "0x07", "0x03"})
+WN32_SENSOR_TYPES: Final = frozenset({"wh26", "wn32", "outdoor_temp_hum"})
+
+# Each pair contains air temperature and relative humidity from the same source.
+ABSOLUTE_HUMIDITY_PAIRS: Final = (
+    ("absolute_humidity_indoor", "0x01", "0x06"),
+    ("absolute_humidity_indoor", "tempinf", "humidityin"),
+    ("absolute_humidity_outdoor", "0x02", "0x07"),
+    ("absolute_humidity_outdoor", "tempf", "humidity"),
+    ("absolute_humidity_co2", "tf_co2c", "humi_co2"),
+    ("absolute_humidity_co2", "tf_co2", "humi_co2"),
+    *(
+        (f"absolute_humidity_ch{channel}", f"temp{channel}f", f"humidity{channel}")
+        for channel in range(1, 9)
+    ),
+)
 
 
 def _generate_channel_sensors(
@@ -168,6 +188,7 @@ SENSOR_TYPES: Final[Dict[str, Dict[str, Any]]] = {
         "name": "Wind Direction",
         "entity_name": "Wind Direction",
         "unit": "°",
+        "device_class": "wind_direction",
         "icon": "mdi:compass",
         "state_class": "measurement_angle",
     },
@@ -175,6 +196,7 @@ SENSOR_TYPES: Final[Dict[str, Dict[str, Any]]] = {
         "name": "Wind Direction 10min Avg",
         "entity_name": "Wind Direction 10min Avg",
         "unit": "°",
+        "device_class": "wind_direction",
         "icon": "mdi:compass",
         "state_class": "measurement_angle",
     },
@@ -503,6 +525,7 @@ SENSOR_TYPES: Final[Dict[str, Dict[str, Any]]] = {
         "name": "Wind Direction",
         "entity_name": "Wind Direction",
         "unit": "°",
+        "device_class": "wind_direction",
         "icon": "mdi:compass",
         "state_class": "measurement_angle",
     },
@@ -510,6 +533,7 @@ SENSOR_TYPES: Final[Dict[str, Dict[str, Any]]] = {
         "name": "Wind Direction Avg",
         "entity_name": "Wind Direction Avg",
         "unit": "°",
+        "device_class": "wind_direction",
         "icon": "mdi:compass",
         "state_class": "measurement_angle",
     },
@@ -639,6 +663,38 @@ SENSOR_TYPES.update(
 SENSOR_TYPES.update(
     _generate_channel_sensors(
         "humidity", "Humidity CH{ch}", {"unit": "%", "device_class": "humidity"}, 8
+    )
+)
+
+_ABSOLUTE_HUMIDITY_DEFINITION = {
+    "entity_name": "Absolute Humidity",
+    "unit": "g/m³",
+    "device_class": "absolute_humidity",
+    "state_class": "measurement",
+    "suggested_display_precision": 2,
+}
+SENSOR_TYPES.update(
+    {
+        "absolute_humidity_indoor": {
+            **_ABSOLUTE_HUMIDITY_DEFINITION,
+            "name": "Indoor Absolute Humidity",
+        },
+        "absolute_humidity_outdoor": {
+            **_ABSOLUTE_HUMIDITY_DEFINITION,
+            "name": "Outdoor Absolute Humidity",
+        },
+        "absolute_humidity_co2": {
+            **_ABSOLUTE_HUMIDITY_DEFINITION,
+            "name": "CO2 Sensor Absolute Humidity",
+        },
+    }
+)
+SENSOR_TYPES.update(
+    _generate_channel_sensors(
+        "absolute_humidity_ch",
+        "Absolute Humidity CH{ch}",
+        _ABSOLUTE_HUMIDITY_DEFINITION,
+        8,
     )
 )
 SENSOR_TYPES.update(
