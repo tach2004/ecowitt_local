@@ -21,14 +21,27 @@ vereinbarten Ausnahmen für den Fork:
   `repos/tach2004/ecowitt_local`. Keine automatischen Reviewer an Alex anfordern.
 - Neue Branches tragen immer die zugehörige Zielversion im Namen:
   `<typ>/<version>-<kurze-beschreibung>`, beispielsweise
-  `feat/1.13.0-neue-funktion` oder `fix/1.12.1-fehlerbeschreibung`.
+  `feat/1.11.3.2-neue-funktion` oder `fix/1.11.3.3-fehlerbeschreibung`.
   Bei einer geänderten Zielversion auch den Branchnamen entsprechend anpassen.
   Reine Dokumentationsänderungen ohne Versionssprung werden der aktuellen
-  Version zugeordnet, beispielsweise `docs/1.12.0-branch-naming`.
-  Die Versionsnummerierung wird fortgesetzt. PRs offen zur
+  Version zugeordnet, beispielsweise `docs/1.11.3.1-branch-naming`.
+  PRs offen zur
   Prüfung lassen; nicht eigenständig mergen, taggen oder veröffentlichen. Damit
   gelten die abweichenden Bot-Vorgaben zu `claude/release-*`, automatischem Merge
   und sofortiger Veröffentlichung hier nicht.
+- **Versionsschema des Forks:** `MAJOR.MINOR.PATCH.REVISION` (vier Zahlen,
+  ohne führende Nullen). Die ersten drei Zahlen entsprechen der tatsächlich
+  in den Fork übernommenen Originalversion von Alex (`original_main`).
+  Bei eigenen Änderungen ausschließlich die vierte Zahl erhöhen, z. B.
+  `1.11.3.1` → `1.11.3.2`. Bei Übernahme einer neuen Originalversion
+  die vierte Zahl wieder auf `1` setzen, z. B. `1.11.4.1`; bisherige eigene
+  Änderungen bleiben erhalten. Manifest-Version, Changelog-Abschnitt und
+  Release-Tag (`v1.11.3.1`) müssen zusammenpassen. Die neue Regel ersetzt
+  die bisherige SemVer-Vorgabe in den Original-Anweisungsdateien nur für
+  diesen Fork. Keine Fork-Versionsnummern in das Originalprojekt übernehmen.
+  `original_main` bleibt eine unveränderte Kopie des Originals.
+  Die einmalige Umstellung von `1.13.1` auf `1.11.3.1` ist beabsichtigt;
+  anschließend keine Versionsrückschritte zulassen.
 - **Alle Änderungen in der vorhandenen CHANGELOG.md dokumentieren und denselben
   Changelog zusätzlich in den PR aufnehmen.** Keine zweite Changelog-Struktur.
 - Die vorhandenen GitHub Actions weiterverwenden. Die vorgeschriebenen Prüfungen
