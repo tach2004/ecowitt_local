@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.1] - 2026-12-16
+
+### Fixed
+- **WH40 rain filed under a neighbor's WH69**: when more than one tipping-bucket rain device (WN20, WH69, WH40) is registered on the gateway, the `rain` block goes to the one with the strongest signal. That comparison used only the 0-4 signal bars, so a neighbor's WH69 received at -97 dBm could tie a local WH40 at -63 dBm and win on model priority, leaving the WH40 unavailable. Ties on signal bars are now broken on the raw RSSI (dBm) before falling back to the WN20 > WH69 > WH40 order (#302).
+
+### Changed
+- CI now fails when test coverage drops below 100% (`fail_under = 100` in `pyproject.toml`); before, a drop only showed up in the advisory Codecov check (#303).
+
+## [1.12.0] - 2026-12-15
+
+### Added
+- **GW1000B and other binary-protocol gateways**: some older gateways have no local web UI at all — port 45000 accepts a TCP connection but never answers an HTTP request, so `/get_version` and `/get_livedata_info` time out and setup failed with "Cannot connect to host ...:80". The integration now detects that case and falls back to the gateway's binary ("fac") protocol on the same port, the one the WS Tool and WSView Plus apps use. It reads the firmware version, the live data (indoor/outdoor temperature and humidity, pressure, wind, rain, solar/UV, WH31 channels, WH51 soil, WH55 leak, and the WH45/WH46 CO2 + particulate block) and the sensor hardware IDs, and feeds them through the existing coordinator and sensor mapper unchanged. The TCP connection is reused between polls because these gateways only have a handful of TCP control blocks and otherwise stop accepting connections after a minute of polling. Tested against a GW1000B running firmware `GW1000B_V1.7.8`. Credit to @ytwytw (PR #301).
+- **Entity and device names in German, French, Danish and Italian**: generated sensor, diagnostic, binary sensor, button and device names, attribute labels and setup/connection error messages now follow Home Assistant's system language (English, German, French, Danish or Italian). Entity IDs, unique IDs, device assignments, history and long-term statistics are unchanged, and names set in Home Assistant or with "Customize Title" on the gateway are kept. After changing the system language, reload the integration to pick up the new names. Credit to @tach2004 (PR #292, landed as #304).
+- **Wind direction arrows**: the four wind direction sensors (`winddir`, `winddir_avg10m`, `0x0A`, `0x6D`) now use Home Assistant's `wind_direction` device class, so the frontend shows an arrow icon that turns with the bearing. Values, units and entity IDs are unchanged. Credit to @tach2004 (PR #291).
+
+### Changed
+- **Long-term statistics for pressure, CO2, PM1 and PM10 sensors (all gateways)**: these sensors had no state class, so Home Assistant kept no long-term statistics for them. They now use `measurement` like the other numeric sensors. This also applies to HTTP gateways: existing pressure, CO2, PM1 and PM10 sensors start recording long-term statistics after the update.
+
+## [1.11.4] - 2026-12-07
+
+### Added
+- **WH51 soil sensor battery voltage**: gateways that send a `voltage` field in the `ch_soil` livedata block (e.g. GW3000A) now get a diagnostic **Soil Moisture Battery Voltage** sensor (V) per soil channel (`soilvolt1`-`soilvolt16`), on the WH51 device next to the existing battery level. The voltage is finer-grained than the 0-5 bar level (1.2 V and 1.3 V both show as low bars). Channels without the field don't get the entity. Thanks to @snakkp for the report (issue #299).
+
 ## [1.11.3] - 2026-11-25
 
 ### Fixed

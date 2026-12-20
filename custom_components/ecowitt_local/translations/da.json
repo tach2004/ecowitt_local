@@ -4376,6 +4376,98 @@
           }
         }
       },
+      "soil_moisture_battery_voltage": {
+        "name": "Batterispænding for jordfugtighedssensoren",
+        "state_attributes": {
+          "hardware_id": {
+            "name": "Hardware-ID"
+          },
+          "channel": {
+            "name": "Kanal"
+          },
+          "device_model": {
+            "name": "Enhedsmodel"
+          },
+          "battery_level": {
+            "name": "Batteriniveau"
+          },
+          "signal_strength": {
+            "name": "Signalstyrke"
+          },
+          "sensor_key": {
+            "name": "Sensornøgle"
+          },
+          "category": {
+            "name": "Kategori",
+            "state": {
+              "sensor": "Sensor",
+              "battery": "Batteri",
+              "system": "System",
+              "diagnostic": "Diagnostik",
+              "binary": "Binær sensor"
+            }
+          },
+          "sensor_type": {
+            "name": "Sensortype",
+            "state": {
+              "sensor": "Sensor",
+              "battery": "Batteri",
+              "system": "System",
+              "diagnostic": "Diagnostik",
+              "binary": "Binær sensor"
+            }
+          },
+          "raw_value": {
+            "name": "Råværdi"
+          }
+        }
+      },
+      "soil_moisture_battery_voltage_ch": {
+        "name": "Batterispænding for jordfugtighedssensoren på kanal {channel}",
+        "state_attributes": {
+          "hardware_id": {
+            "name": "Hardware-ID"
+          },
+          "channel": {
+            "name": "Kanal"
+          },
+          "device_model": {
+            "name": "Enhedsmodel"
+          },
+          "battery_level": {
+            "name": "Batteriniveau"
+          },
+          "signal_strength": {
+            "name": "Signalstyrke"
+          },
+          "sensor_key": {
+            "name": "Sensornøgle"
+          },
+          "category": {
+            "name": "Kategori",
+            "state": {
+              "sensor": "Sensor",
+              "battery": "Batteri",
+              "system": "System",
+              "diagnostic": "Diagnostik",
+              "binary": "Binær sensor"
+            }
+          },
+          "sensor_type": {
+            "name": "Sensortype",
+            "state": {
+              "sensor": "Sensor",
+              "battery": "Batteri",
+              "system": "System",
+              "diagnostic": "Diagnostik",
+              "binary": "Binær sensor"
+            }
+          },
+          "raw_value": {
+            "name": "Råværdi"
+          }
+        }
+      },
       "soil_temperature": {
         "name": "Jordtemperatur",
         "state_attributes": {

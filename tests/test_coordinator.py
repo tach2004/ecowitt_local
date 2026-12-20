@@ -1466,6 +1466,37 @@ async def test_coordinator_process_ch_soil_data(coordinator):
 
 
 @pytest.mark.asyncio
+async def test_coordinator_process_ch_soil_voltage(coordinator):
+    """ch_soil "voltage" becomes a soilvolt{ch} sensor (issue #299, GW3000A)."""
+    mock_live_data = {
+        "ch_soil": [
+            {
+                "channel": "1",
+                "name": "",
+                "battery": "1",
+                "voltage": "1.20",
+                "humidity": "--",
+            },
+            {"channel": "2", "battery": "2", "voltage": "1.30", "humidity": "18%"},
+            {"channel": "3", "battery": "2", "humidity": "46%"},  # no voltage
+        ]
+    }
+
+    coordinator.api.get_live_data = AsyncMock(return_value=mock_live_data)
+    coordinator.api.get_all_sensor_mappings = AsyncMock(return_value=[])
+
+    result = await coordinator._async_update_data()
+
+    by_key = {s.get("sensor_key"): s for s in result["sensors"].values()}
+    assert float(by_key["soilvolt1"]["state"]) == pytest.approx(1.2)
+    assert float(by_key["soilvolt2"]["state"]) == pytest.approx(1.3)
+    assert by_key["soilvolt2"]["unit_of_measurement"] == "V"
+    assert by_key["soilvolt2"]["device_class"] == "voltage"
+    assert by_key["soilvolt2"]["entity_category"] == "diagnostic"
+    assert "soilvolt3" not in by_key
+
+
+@pytest.mark.asyncio
 async def test_coordinator_battery_no_double_conversion(coordinator):
     """Test that battery values are not double converted."""
     # Test with live data that has an already converted battery percentage
@@ -2526,6 +2557,55 @@ async def test_coordinator_rain_prefers_stronger_signal_over_static_priority(
     assert (
         not wn20_battery_found
     ), "wn20batt should NOT be used for the rain block when its signal is weaker"
+
+
+@pytest.mark.asyncio
+async def test_coordinator_rain_breaks_signal_tie_on_rssi(coordinator):
+    """Test that equal signal bars are broken on RSSI, not model priority (issue #302).
+
+    A neighbor's WH69 received at -97 dBm can show the same 0-4 signal bars as
+    a local WH40 at -63 dBm. The stronger RSSI must win the rain block.
+    """
+    coordinator.sensor_mapper.update_mapping(
+        [
+            {
+                "id": "AABBCC",
+                "img": "wh69",
+                "type": "1",
+                "name": "WH69",
+                "batt": "0",
+                "signal": "4",
+                "rssi": "-97",
+            },
+            {
+                "id": "D1E2",
+                "img": "wh40",
+                "type": "3",
+                "name": "Rain",
+                "batt": "5",
+                "signal": "4",
+                "rssi": "-63",
+            },
+        ]
+    )
+    coordinator._include_inactive = True
+
+    raw_data = {
+        "rain": [{"id": "0x13", "val": "33.3 mm", "battery": "5"}],
+    }
+    processed = await coordinator._process_live_data(raw_data)
+    sensors = processed["sensors"]
+
+    assert any(
+        sensors[k].get("sensor_key") == "wh40batt"
+        and sensors[k].get("hardware_id") == "D1E2"
+        for k in sensors
+    ), "WH40 with the stronger RSSI should win the rain block"
+    assert not any(
+        sensors[k].get("sensor_key") == "0x13"
+        and sensors[k].get("hardware_id") == "AABBCC"
+        for k in sensors
+    ), "rain data must not be filed under the weaker WH69"
 
 
 @pytest.mark.asyncio
