@@ -389,7 +389,7 @@ async def test_assignment_is_scoped_to_each_gateway(hass, mock_ecowitt_api):
     }
     with patch(
         "custom_components.ecowitt_local.coordinator.EcowittLocalAPI",
-        side_effect=lambda host, password: gateways[host],
+        side_effect=lambda host, password, http_only=False: gateways[host],
     ):
         await _setup(hass, first, first_gateway, [_WS90, _WN32], _live("24"))
         second = _entry(hass, second_host, **{CONF_ASSIGN_WN32_TO_WS90: True})
