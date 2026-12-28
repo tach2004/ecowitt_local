@@ -54,6 +54,8 @@ async def test_setup_remembers_http_gateway(
 
         assert await hass.config_entries.async_reload(mock_config_entry.entry_id)
         assert api_class.call_args.kwargs["http_only"] is bool(expected)
+
+
 async def test_saved_options_reload_polling_interval(hass, setup_integration):
     """Saving a one-second interval reloads a running entry with that interval."""
     entry = setup_integration
