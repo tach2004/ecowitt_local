@@ -21,9 +21,11 @@ from .api import ConnectionError as APIConnectionError
 from .api import EcowittLocalAPI, EcowittLocalAPIError
 from .const import (
     CONF_HTTP_GATEWAY,
+    CONF_ASSIGN_WN32_TO_WS90,
     CONF_INCLUDE_INACTIVE,
     CONF_MAPPING_INTERVAL,
     CONF_SCAN_INTERVAL,
+    DEFAULT_ASSIGN_WN32_TO_WS90,
     DEFAULT_INCLUDE_INACTIVE,
     DEFAULT_MAPPING_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
@@ -46,7 +48,7 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
 STEP_OPTIONS_DATA_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
-            int, vol.Range(min=30, max=300)
+            int, vol.Range(min=1, max=300)
         ),
         vol.Optional(CONF_MAPPING_INTERVAL, default=DEFAULT_MAPPING_INTERVAL): vol.All(
             int, vol.Range(min=300, max=3600)
@@ -203,7 +205,7 @@ class ConfigFlow(config_entries.ConfigFlow):
             step_id="options",
             data_schema=STEP_OPTIONS_DATA_SCHEMA,
             description_placeholders={
-                "scan_interval_desc": "How often to poll for live data (30-300 seconds)",
+                "scan_interval_desc": "How often to poll for live data (1-300 seconds)",
                 "mapping_interval_desc": "How often to refresh sensor mappings (5-60 minutes)",
                 "inactive_desc": "Include sensors that are currently offline",
             },
@@ -335,12 +337,18 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             {
                 vol.Optional(
                     CONF_SCAN_INTERVAL, default=current_scan_interval
-                ): vol.All(int, vol.Range(min=30, max=300)),
+                ): vol.All(int, vol.Range(min=1, max=300)),
                 vol.Optional(
                     CONF_MAPPING_INTERVAL, default=current_mapping_interval
                 ): vol.All(int, vol.Range(min=300, max=3600)),
                 vol.Optional(
                     CONF_INCLUDE_INACTIVE, default=current_include_inactive
+                ): bool,
+                vol.Optional(
+                    CONF_ASSIGN_WN32_TO_WS90,
+                    default=self._get_option(
+                        CONF_ASSIGN_WN32_TO_WS90, DEFAULT_ASSIGN_WN32_TO_WS90
+                    ),
                 ): bool,
             }
         )
@@ -349,7 +357,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             step_id="init",
             data_schema=options_schema,
             description_placeholders={
-                "scan_interval_desc": "How often to poll for live data (30-300 seconds)",
+                "scan_interval_desc": "How often to poll for live data (1-300 seconds)",
                 "mapping_interval_desc": "How often to refresh sensor mappings (5-60 minutes)",
                 "inactive_desc": "Include sensors that are currently offline",
             },
