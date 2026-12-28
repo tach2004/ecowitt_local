@@ -20,8 +20,8 @@ from .api import (
 from .api import ConnectionError as APIConnectionError
 from .api import EcowittLocalAPI, EcowittLocalAPIError
 from .const import (
-    CONF_HTTP_GATEWAY,
     CONF_ASSIGN_WN32_TO_WS90,
+    CONF_HTTP_GATEWAY,
     CONF_INCLUDE_INACTIVE,
     CONF_MAPPING_INTERVAL,
     CONF_SCAN_INTERVAL,
